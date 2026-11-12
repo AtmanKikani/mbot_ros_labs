@@ -44,19 +44,43 @@ geometry_msgs::msg::Twist RTRController::computeVelocityCommands(double x, doubl
     double dist_error     = std::sqrt(dx*dx + dy*dy);
     double angle_error  = wrapToPi(target_angle - theta);
 
+       // PID on the heading error. Returns an angular velocity (rad/s).
+    auto angular_pid = [&](double e) {
+        ang_error_sum_ = std::clamp(ang_error_sum_ + e * dt_, -integral_limit_, integral_limit_);
+        double d = (e - ang_error_last_) / dt_;
+        ang_error_last_ = e;
+        return Kp_ang * e + Ki_ang * ang_error_sum_ + Kd_ang * d;
+    };
+
+    // PID on the distance error. Returns a linear velocity (m/s).
+    auto linear_pid = [&](double e) {
+        lin_error_sum_ = std::clamp(lin_error_sum_ + e * dt_, -integral_limit_, integral_limit_);
+        double d = (e - lin_error_last_) / dt_;
+        lin_error_last_ = e;
+        return Kp_lin * e + Ki_lin * lin_error_sum_ + Kd_lin * d;
+    };
+
     if (dist_error > dist_thresh_ && std::fabs(angle_error) > angle_thresh_) {
-        // TODO - STATE 1: rotate toward target
-        // There are parameters defined in rtr_controller.hpp
-        // You don't have to use all of them, treat them as hints
-        // hint: lin_error_sum_ relates to p gain
-        //       lin_error_last_ relates to i gain
-        //       for d gain, you need to calculate the derivative. dt_ also defined in the header file
+        // STATE 1: rotate toward the target, do not drive forward
+        cmd.linear.x  = 0.0;
+        cmd.angular.z = angular_pid(angle_error);
     }
     else if (dist_error > dist_thresh_) {
-        // TODO - STATE 2: drive forward with heading correction
+        // STATE 2: drive forward and keep correcting the heading
+        cmd.linear.x  = linear_pid(dist_error);
+        cmd.angular.z = angular_pid(angle_error);
     }
     else {
-        // TODO - STATE 3: rotate to final orientation
+        // STATE 3: at the goal position, rotate to the final heading
+        double final_error = wrapToPi(goal_theta_ - theta);
+        if (std::fabs(final_error) > angle_thresh_) {
+            cmd.linear.x  = 0.0;
+            cmd.angular.z = angular_pid(final_error);
+        } else {
+            // Waypoint done. Clear the PID memory and go to the next waypoint.
+            resetPID();
+            loadNextGoal();
+        }
     }
 
     // Safety limits
