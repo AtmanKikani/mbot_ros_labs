@@ -1,5 +1,6 @@
 #include "common/mapping.hpp"
 #include <cmath>
+#include <cstdlib>
 #include <algorithm>
 
 OccupancyGrid::OccupancyGrid(float width_m, float height_m, float resolution, float origin_x, float origin_y)
@@ -16,10 +17,7 @@ void OccupancyGrid::markCellOccupied(int x, int y)
     if (idx >= 0 && static_cast<size_t>(idx) < log_odds_.size())
     {
         if (std::isnan(log_odds_[idx])) log_odds_[idx] = 0.0f;
-        // TODO: how to assign log odds values to occupied cells?
-        // log_odds_[idx] = ???
-        // kHitLogOdds defined in mapping.hpp, you need to tune the parameters there
-        // Why we need kMinLogOdds and kMaxLogOdds? <- think about it and tune these values
+        log_odds_[idx] = std::clamp(log_odds_[idx] + kHitLogOdds, kMinLogOdds, kMaxLogOdds);    
     }
 }
 
@@ -29,6 +27,9 @@ void OccupancyGrid::markCellFree(int x, int y)
     if (idx >= 0 && static_cast<size_t>(idx) < log_odds_.size())
     {
         if (std::isnan(log_odds_[idx])) log_odds_[idx] = 0.0f;
+        log_odds_[idx] = std::clamp(log_odds_[idx] +
+  kMissLogOdds, kMinLogOdds, kMaxLogOdds);
+        
         // TODO: how to assign log odds values to free cells?
         // log_odds_[idx] = ???
         // kMissLogOdds defined in mapping.hpp, you need to tune the parameters there
@@ -81,13 +82,20 @@ std::vector<std::pair<int, int>> bresenhamRayTrace(
     auto [x0, y0] = grid.worldToGrid(origin_x, origin_y);
     auto [x1, y1] = grid.worldToGrid(end_x, end_y);
     
-    // TODO: Bresenham's algorithm
-    // Implement the algorithm here, x0 y0 is the origin of the lidar ray
-    // x1 y1 is the endpoint of the lidar ray
-    // Hint: utilize the helper function here, such as gridToIndex
+    int dx = std::abs(x1 - x0);
+    int dy = std::abs(y1 - y0);
+    int sx = (x0 < x1) ? 1 : -1;
+    int sy = (y0 < y1) ? 1 : -1;
+    int err = dx - dy;
 
-    (void)x0; (void)y0; (void)x1; (void)y1;
-    
-    
+    while (true) {
+        // Out-of-map cells are kept here; markCellFree/Occupied ignore them safely
+        cells.emplace_back(x0, y0);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x0 += sx; }
+        if (e2 <  dx) { err += dx; y0 += sy; }
+    }
+
     return cells;
 }

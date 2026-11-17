@@ -1,3 +1,7 @@
+//basically the robot recognize its position by odometry, 
+//then it build the map based on the lidar beam travel distance, 
+//if this beam is short then it means there is an obstacle in this direction,
+// and the map is cut into many squares(5cm*5cm), and the map size is 10m*10m.
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -84,6 +88,11 @@ private:
         updateGrid(deskewed_scan);
     }
 
+    //for each beam:
+    //for each square the beam passed through (except the last):
+    //    mark it EMPTY
+    //mark the last square as WALL
+
     void updateGrid(const MovingLaserScan& scan)
     {
         for (const auto& ray : scan)
@@ -93,9 +102,9 @@ private:
 
             if (!ray_cells.empty()) {
                 for (size_t j = 0; j + 1 < ray_cells.size(); ++j) {
-                    // TODO: we fill up the occupancy grid here
-                    // Hint: use markCellFree() or markCellOccupied()
+                    grid_.markCellFree(ray_cells[j].first, ray_cells[j].second);
                 }
+                grid_.markCellOccupied(ray_cells.back().first, ray_cells.back().second);
             }
         }
     }

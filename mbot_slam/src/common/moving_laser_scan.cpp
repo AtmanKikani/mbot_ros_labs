@@ -34,8 +34,8 @@ void MovingLaserScan::deskewScan(const sensor_msgs::msg::LaserScan& scan,
     const double yaw_start = yawFromQuaternion(start_pose.orientation);
     const double yaw_end = yawFromQuaternion(end_pose.orientation);
     
-    // TODO: Calculate how much the robot body has rotated in total - delta_yaw
-    (void)yaw_start; (void)yaw_end;
+    // How much the robot turned during the whole scan
+    const double delta_yaw = angleDiff(yaw_end, yaw_start);
     
     // Iterate over all beams
     for (size_t i = 0; i < num_rays; ++i)
@@ -47,15 +47,15 @@ void MovingLaserScan::deskewScan(const sensor_msgs::msg::LaserScan& scan,
             continue;
         }
 
-        // TODO: Calculate how much this ray has rotated - delta_lidar
-        // Hint: To calculate delta_lidar, check LiDAR Scan’s ROS message type “sensor_msgs/LaserScan” 
-
-        // TODO: ray.theta = delta_lidar + a fraction of delta_yaw
+        // Position of this ray in the scan, from 0 (first) to 1 (last)
+        const double t = (num_rays > 1) ? static_cast<double>(i) / (num_rays - 1) : 0.0;
+        // Angle of this ray in the lidar frame
+        const double delta_lidar = scan.angle_min + i * scan.angle_increment;
 
         InterpolatedRay ray;
-        // ray.origin = ?  // Hint: use linearInterpolatePoint()
-        // ray.theta  = ? 
-        // ray.range  = ?  // Does range change?
+        ray.origin = linearInterpolatePoint(start_pose.position, end_pose.position, static_cast<float>(t));
+        ray.theta  = yaw_start + t * delta_yaw + delta_lidar;
+        ray.range  = range;  // Range does not change when the robot moves
 
         rays_.push_back(ray);
     }

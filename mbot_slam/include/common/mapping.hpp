@@ -36,6 +36,9 @@ private:
     const float kMissLogOdds = -0.4f;
     const float kMinLogOdds = -2.0f;
     const float kMaxLogOdds = 3.5f;
+    // if the score keep adding, it must be a wall
+    // set the clip so that the robot can fix its guess real quick when something changed
+    // if it keep decreasing, it must be free
 };
 
 // Bresenham-style ray tracing from sensor origin to hit
