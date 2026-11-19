@@ -58,7 +58,18 @@ nav2_msgs::msg::ParticleCloud ParticleFilter::resampleParticles(const nav2_msgs:
     std::uniform_real_distribution<double> unif(0.0, 1.0 / num_particles_);
     double random_offset = unif(random_gen);
 
-    // TODO: resample the particles here
+    double c = cloud.particles[0].weight;   // cumulative weight so far
+    size_t i = 0;                           // which particle the pointer is in
+    for (int m = 0; m < num_particles_; ++m) {
+        double U = random_offset + static_cast<double>(m) / num_particles_;   // m-th pointer position
+        while (U > c && i + 1 < cloud.particles.size()) {
+            ++i;
+            c += cloud.particles[i].weight;
+        }
+        nav2_msgs::msg::Particle p = cloud.particles[i];
+        p.weight = 1.0 / num_particles_;
+        resampled.particles.push_back(p);
+    }
     (void)random_offset; (void)cloud;
 
     return resampled;
@@ -79,13 +90,16 @@ geometry_msgs::msg::Pose ParticleFilter::computeEstimatePose(const nav2_msgs::ms
         const double w = p.weight;
         const double theta = yawFromQuaternion(p.pose.orientation);
 
-        // TODO: calculate the weighted sum of the particles' pose
+        x       += w * p.pose.position.x;
+        y       += w * p.pose.position.y;
+        cos_sum += w * std::cos(theta);
+        sin_sum += w * std::sin(theta);
         (void)x; (void)y; (void)cos_sum; (void)sin_sum; (void)w, (void)theta;
     }
 
     geometry_msgs::msg::Pose est;
-    // est.position.x = ?
-    // est.position.y = ?
-    // est.orientation = quaternionFromYaw(?);
+    est.position.x = x;
+    est.position.y = y;
+    est.orientation = quaternionFromYaw(std::atan2(sin_sum, cos_sum));
     return est;
 }

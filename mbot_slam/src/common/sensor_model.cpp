@@ -61,12 +61,27 @@ double SensorModel::likelihood(const MovingLaserScan& scan,
 
         // Check endpoint cell
         double log_odds = occupancyToLogOdds(getOccupancy(gx, gy, map));
-        if (log_odds > 0) { 
-            // TODO: The endpoint is a hit, how do we score the ray?
-            // score = ?
+        if (log_odds > 0) {
+            score += log_odds;
+            continue;
         }
-        // TODO: if endpoint cell not a hit - check one cell after (along ray)
-        // TODO: if cell after not a hit - check one cell before (along ray)
+
+        // one cell after the endpoint, along the ray
+        int ax, ay;
+        if (worldToGrid(end_x + res * dx, end_y + res * dy, map, ax, ay)) {
+            double after = occupancyToLogOdds(getOccupancy(ax, ay, map));
+            if (after > 0) {
+                score += ADJACENT_FRACTION * after;
+                continue;
+            }
+        }
+
+        // one cell before the endpoint, along the ray
+        int bx, by;
+        if (worldToGrid(end_x - res * dx, end_y - res * dy, map, bx, by)) {
+            double before = occupancyToLogOdds(getOccupancy(bx, by, map));
+            if (before > 0) score += ADJACENT_FRACTION * before;
+        }
         // Hint if we check before/after cell, we take a fraction
         // you can use ADJACENT_FRACTION in sensor_model.hpp
         // you can also tune RAY_STRIDE to skip ray for faster computing

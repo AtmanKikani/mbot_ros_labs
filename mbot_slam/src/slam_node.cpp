@@ -142,11 +142,11 @@ private:
             auto ray_cells = bresenhamRayTrace(
                 ray.origin.x, ray.origin.y, ray.theta + M_PI, ray.range, grid_); // + pi for backward mounted lidar
             
-                if (!ray_cells.empty()) {
+            if (!ray_cells.empty()) {
                 for (size_t j = 0; j + 1 < ray_cells.size(); ++j) {
-                    // TODO: we fill up the occupancy grid here
-                    // Hint: use markCellFree() or markCellOccupied()
+                    grid_.markCellFree(ray_cells[j].first, ray_cells[j].second);
                 }
+                grid_.markCellOccupied(ray_cells.back().first, ray_cells.back().second);
             }
         }
 

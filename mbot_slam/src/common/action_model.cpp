@@ -44,9 +44,9 @@ bool ActionModel::processOdometry(const nav_msgs::msg::Odometry& odom)
         // TODO: Compute the standard deviation (sqrt of variance) for each motion component.
         // Noise scales with motion: std = sqrt(k1 * motion)
         // k1, k2 are defined in action_model.hpp.
-        // rot1_std_  = ?
-        // trans_std_ = ?
-        // rot2_std_  = ?
+        rot1_std_  = std::sqrt(k1_ * std::abs(rot1_));
+        trans_std_ = std::sqrt(k2_ * std::abs(trans_));
+        rot2_std_  = std::sqrt(k1_ * std::abs(rot2_));
     }
 
     prev_odom_ = odom;
@@ -71,10 +71,10 @@ geometry_msgs::msg::Pose ActionModel::propagateParticle(const geometry_msgs::msg
     // TODO: with sampled R-T-R values, what is the new pose of the particle
     geometry_msgs::msg::Pose new_pose = pose;
     (void)sampled_rot1; (void)sampled_rot2; (void)sampled_trans; (void)theta;
-    // new_pose.position.x = ?
-    // new_pose.position.y = ?
-    // new_pose.orientation = quaternionFromYaw(?);
-
+    new_pose.position.x = pose.position.x + sampled_trans * std::cos(theta + sampled_rot1);
+    new_pose.position.y = pose.position.y + sampled_trans * std::sin(theta + sampled_rot1);
+    new_pose.orientation = quaternionFromYaw(theta + sampled_rot1 + sampled_rot2);
+    // just the correct RTR geometry relationship
     return new_pose;
 }
 
