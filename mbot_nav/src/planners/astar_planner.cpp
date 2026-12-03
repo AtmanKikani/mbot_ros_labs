@@ -90,14 +90,21 @@ bool AStarPlanner::planPath(const ObstacleDistanceGrid& dist_grid,
         if (curr_idx == goal_idx) {
             // goal reached, generate the path
             auto waypoints_idx = backtraceWaypoints(came_from, goal_idx, width);
+            // UPDATED,DEC.1
             for (size_t i = 0; i < waypoints_idx.size(); ++i) {
                 const auto& [x, y] = waypoints_idx[i];
                 // generate world frame pose
                 geometry_msgs::msg::Pose2D pose;
                 pose.x = x * res + origin_x;
                 pose.y = y * res + origin_y;
-                // TODO: how do we determine the heading?
-                // pose.theta = ?
+                if (i + 1 < waypoints_idx.size()) {
+                    // heading: point toward the next waypoint
+                    const auto& [next_x, next_y] = waypoints_idx[i + 1];
+                    pose.theta = std::atan2(next_y - y, next_x - x);
+                } else {
+                    // last waypoint: use the goal heading
+                    pose.theta = goal.theta;
+                }
                 raw_path.poses.push_back(pose);
             }
             path = smoothPath(dist_grid, raw_path);
@@ -108,8 +115,28 @@ bool AStarPlanner::planPath(const ObstacleDistanceGrid& dist_grid,
             int nx = current.x + offset.x;
             int ny = current.y + offset.y;
 
-            // TODO: check neighbors, calcualte costs, then update cost_so_far, came_from, and open
-            // hints: utilize dist_grid.getDistance() and dist_grid.getOccupancy()
+            // 1. inside the map?
+            if (!dist_grid.isCellInGrid(nx, ny)) continue;
+
+            // 2. can we drive here? (wall, unknown, or too close to a wall)
+            int8_t occ = dist_grid.getOccupancy(nx, ny);
+            if (occ >= 50 || occ < 0) continue;
+            if (dist_grid.getDistance(nx, ny) < inflation_radius_) continue;
+
+            // 3. cost of the move: straight = 1 cell, diagonal = sqrt(2) cells
+            bool diagonal = (offset.x != 0 && offset.y != 0);
+            float step_cost = diagonal ? std::sqrt(2.0f) : 1.0f;
+            float new_cost = cost_so_far[curr_idx] + step_cost;
+
+            // 4. update only if this cell is new, or we found a cheaper way
+            int n_idx = toIndex(nx, ny, width);
+            auto it = cost_so_far.find(n_idx);
+            if (it == cost_so_far.end() || new_cost < it->second) {
+                cost_so_far[n_idx] = new_cost;
+                came_from[n_idx] = curr_idx;
+                float priority = new_cost + heuristic(nx, ny, goal_x, goal_y);
+                open.push({nx, ny, new_cost, priority});
+            }
             (void)nx; (void)ny;
         }
     }
@@ -123,10 +150,25 @@ mbot_interfaces::msg::Pose2DArray AStarPlanner::smoothPath(
     mbot_interfaces::msg::Pose2DArray pruned;
     if (raw_path.poses.empty()) return pruned;
 
-    // TODO: to make the robot driving smoothly, we need to prune the waypoints are too close to each other
-    // How do we know which waypoints can be pruned?
-    // If waypoint 1 to waypoint 10 has not obstacle between them, then waypoints 2-9 can all be pruned
-    // Hint: use isLineFree()
+    const auto& pts = raw_path.poses;
+    const size_t last = pts.size() - 1;
+
+    // always keep the start
+    pruned.poses.push_back(pts[0]);
+
+    size_t i = 0;
+    while (i < last) {
+        // try the farthest point first, then move closer
+        size_t j = last;
+        while (j > i + 1 && !isLineFree(dist_grid, pts[i].x, pts[i].y, pts[j].x, pts[j].y)) {
+            --j;
+        }
+        // keep pts[j]; if j == i + 1 we keep it even when isLineFree fails,
+        // so i always moves forward and the loop cannot get stuck
+        pruned.poses.push_back(pts[j]);
+        i = j;
+    }
+
     (void)dist_grid;
     return pruned;
 }

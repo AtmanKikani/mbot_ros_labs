@@ -50,9 +50,35 @@ void ObstacleDistanceGrid::computeDistances()
             }
         }
     }
+    // UPDATED,DEC.1
+    // 8-connected neighbors (same style as astar_planner.cpp)
+    struct Offset { int x; int y; };
+    const std::vector<Offset> neighbors = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1},   // straight
+        {1, 1}, {1, -1}, {-1, 1}, {-1, -1}  // diagonal
+    };
+    const float diag_step = resolution_ * std::sqrt(2.0f);
 
-    // TODO: here we calcualte the obstable distance map distances_ based on occupancy grid
-    //       we will use this obstable distance map in path planning
-    //       to quickly assign costs to cells along the path
+    // Step 2: BFS outward from the walls
+    while (!queue.empty()) {
+        GridCell cell = queue.front();
+        queue.pop();
+        float cell_dist = distances_[cell.y * width_ + cell.x];
+
+        for (const auto& offset : neighbors) {
+            int nx = cell.x + offset.x;
+            int ny = cell.y + offset.y;
+            if (!isCellInGrid(nx, ny)) continue;
+
+            bool diagonal = (offset.x != 0 && offset.y != 0);
+            float new_dist = cell_dist + (diagonal ? diag_step : resolution_);
+
+            // only update when the new distance is smaller
+            int n_idx = ny * width_ + nx;
+            if (new_dist < distances_[n_idx]) {
+                distances_[n_idx] = new_dist;
+                queue.emplace(nx, ny);
+            }
+        }
+    }
 }
-
