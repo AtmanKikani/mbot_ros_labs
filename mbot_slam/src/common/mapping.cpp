@@ -16,10 +16,9 @@ void OccupancyGrid::markCellOccupied(int x, int y)
     if (idx >= 0 && static_cast<size_t>(idx) < log_odds_.size())
     {
         if (std::isnan(log_odds_[idx])) log_odds_[idx] = 0.0f;
-        // TODO: how to assign log odds values to occupied cells?
-        // log_odds_[idx] = ???
-        // kHitLogOdds defined in mapping.hpp, you need to tune the parameters there
-        // Why we need kMinLogOdds and kMaxLogOdds? <- think about it and tune these values
+        // Bayes update in log-odds is an addition; the clamp bounds how many contrary
+        // observations it takes to flip a cell (and corrects for non-independent scans).
+        log_odds_[idx] = std::clamp(log_odds_[idx] + kHitLogOdds, kMinLogOdds, kMaxLogOdds);
     }
 }
 
@@ -29,10 +28,7 @@ void OccupancyGrid::markCellFree(int x, int y)
     if (idx >= 0 && static_cast<size_t>(idx) < log_odds_.size())
     {
         if (std::isnan(log_odds_[idx])) log_odds_[idx] = 0.0f;
-        // TODO: how to assign log odds values to free cells?
-        // log_odds_[idx] = ???
-        // kMissLogOdds defined in mapping.hpp, you need to tune the parameters there
-        // Why we need kMinLogOdds and kMaxLogOdds? <- think about it and tune these values
+        log_odds_[idx] = std::clamp(log_odds_[idx] + kMissLogOdds, kMinLogOdds, kMaxLogOdds);
     }
 }
 
@@ -81,13 +77,21 @@ std::vector<std::pair<int, int>> bresenhamRayTrace(
     auto [x0, y0] = grid.worldToGrid(origin_x, origin_y);
     auto [x1, y1] = grid.worldToGrid(end_x, end_y);
     
-    // TODO: Bresenham's algorithm
-    // Implement the algorithm here, x0 y0 is the origin of the lidar ray
-    // x1 y1 is the endpoint of the lidar ray
-    // Hint: utilize the helper function here, such as gridToIndex
+    // Integer Bresenham (all octants). Output: origin cell first, hit cell last, both included.
+    const int dx =  std::abs(x1 - x0);
+    const int dy = -std::abs(y1 - y0);          // negative: makes the two steps below symmetric
+    const int sx = (x0 < x1) ? 1 : -1;
+    const int sy = (y0 < y1) ? 1 : -1;
+    int err = dx + dy;
+    int x = x0, y = y0;
 
-    (void)x0; (void)y0; (void)x1; (void)y1;
-    
-    
+    cells.reserve(std::max(dx, -dy) + 1);       // exact length: max(|dx|,|dy|) + 1
+    while (true) {
+        cells.emplace_back(x, y);
+        if (x == x1 && y == y1) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }   // step in x
+        if (e2 <= dx) { err += dx; y += sy; }   // step in y (both firing = diagonal)
+    }
     return cells;
 }

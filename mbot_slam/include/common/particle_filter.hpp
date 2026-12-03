@@ -19,7 +19,7 @@ public:
     // Configuration constants
     static constexpr int NUM_PARTICLES = 400;
 
-    ParticleFilter();
+    explicit ParticleFilter(int num_particles = NUM_PARTICLES);
 
     // Initialize all particles at 'pose' and set the action model odometry baseline.
     void initialize(const geometry_msgs::msg::Pose& pose, const nav_msgs::msg::Odometry& odom);
@@ -35,6 +35,7 @@ public:
     const geometry_msgs::msg::Pose&       poseEstimate() const { return pose_estimate_; }
     const nav2_msgs::msg::ParticleCloud&  particleCloud() const { return particle_cloud_; }
     SensorModel&                          sensorModel()        { return sensor_model_; }
+    bool                                  lastUpdateRan() const { return last_update_ran_; }  // false if robot did not move
 
 private:
     nav2_msgs::msg::ParticleCloud resampleParticles(const nav2_msgs::msg::ParticleCloud& cloud) const;
@@ -52,4 +53,5 @@ private:
     SensorModel               sensor_model_;    // laser likelihood
 
     mutable std::mt19937      random_gen;       // pseudo-random generator for resampling
+    bool                      last_update_ran_{false};
 };

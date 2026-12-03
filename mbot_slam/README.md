@@ -138,3 +138,17 @@ Particle filter based SLAM.
 ```bash
 ros2 launch mbot_slam view_map.launch.py map_name:=your_map_name
 ```
+
+## Team 5 implementation notes
+Full results and data: `~/mbot_ros_labs/Checkpoint 2/README.md`. Offline tools: `../scripts/README.md`.
+
+- **Lidar timing (important).** `sllidar_ros2` stores rays newest-first (`ranges[0]` is measured last) and the
+  scan is centred on `header.stamp`. So `MovingLaserScan` uses `t = (N-1-i)/(N-1)`, and all three nodes look
+  up the scan's end pose at `stamp + scan_time/2` (mapping also the start at `stamp - scan_time/2`).
+  The template's convention (forward order, starting at the stamp) made maps worse than no deskew.
+- **Parameters added:** `mapping_node -p deskew:=false` (A/B test: both poses at the stamp);
+  `localization_node -p num_particles:=N` (default 400; logs `PF_TIMING` every 50 updates).
+- **Action model:** pure rotations (trans < 5 mm) use rot1 = 0, and reversing (|rot1| > 90°) becomes a
+  negative translation, so neither adds fake heading noise.
+- **Budget:** a filter update costs ≈ 4.9 ms + 0.144 ms/particle on the Pi 5, so ≈ 600 particles is the
+  most that fits at 10 Hz. Default parameters (k1 0.015, k2 0.008, log-odds clamp [−2, 3.5]) needed no tuning.

@@ -84,7 +84,9 @@ private:
         // Lookup odometry transform
         nav_msgs::msg::Odometry odom_msg;
         try {
-            const rclcpp::Time scan_end_time = scan->header.stamp + rclcpp::Duration::from_seconds(scan->scan_time);
+            // End of the scan: the scan is centred on its stamp (see mapping_node.cpp), so it ends at
+            // stamp + scan_time/2. The previous update's pose is then ~this scan's start pose.
+            const rclcpp::Time scan_end_time = rclcpp::Time(scan->header.stamp) + rclcpp::Duration::from_seconds(0.5 * scan->scan_time);
             geometry_msgs::msg::TransformStamped tf_odom_base =
                 tf_buffer_->lookupTransform("odom", "base_footprint", scan_end_time,
                                             rclcpp::Duration::from_seconds(0.1));
@@ -142,11 +144,13 @@ private:
             auto ray_cells = bresenhamRayTrace(
                 ray.origin.x, ray.origin.y, ray.theta + M_PI, ray.range, grid_); // + pi for backward mounted lidar
             
-                if (!ray_cells.empty()) {
+            if (!ray_cells.empty()) {
+                // Same as mapping_node: cells the beam crossed are free, the cell it ended in is occupied
                 for (size_t j = 0; j + 1 < ray_cells.size(); ++j) {
-                    // TODO: we fill up the occupancy grid here
-                    // Hint: use markCellFree() or markCellOccupied()
+                    grid_.markCellFree(ray_cells[j].first, ray_cells[j].second);
                 }
+                const auto& hit = ray_cells.back();
+                grid_.markCellOccupied(hit.first, hit.second);
             }
         }
 

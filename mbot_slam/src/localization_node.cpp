@@ -1,3 +1,5 @@
+#include <chrono>
+#include <algorithm>
 #include <rclcpp/rclcpp.hpp>
 
 #include <sensor_msgs/msg/laser_scan.hpp>
@@ -35,8 +37,10 @@ public:
             RCLCPP_INFO(get_logger(), "TF publishing DISABLED (bag playback mode)");
         }
 
-        // Particle filter
-        particle_filter_ = std::make_unique<ParticleFilter>();
+        // Particle filter (num_particles: for the Task 2.2 timing table)
+        const int num_particles = this->declare_parameter<int>("num_particles", ParticleFilter::NUM_PARTICLES);
+        particle_filter_ = std::make_unique<ParticleFilter>(num_particles);
+        RCLCPP_INFO(get_logger(), "Particle filter with %d particles", num_particles);
 
         // Transform broadcaster for map -> odom
         tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
@@ -93,6 +97,16 @@ private:
     bool have_map_{false};
     bool have_initial_pose_{false};
     bool publish_tf_{true};
+    std::vector<double> update_ms_;  // wall time of each particle filter update that actually ran
+
+    void logTiming()
+    {
+        std::vector<double> v = update_ms_;
+        std::sort(v.begin(), v.end());
+        double mean = 0.0; for (double x : v) mean += x; mean /= v.size();
+        RCLCPP_INFO(get_logger(), "PF_TIMING n_updates=%zu mean_ms=%.2f median_ms=%.2f p95_ms=%.2f max_ms=%.2f",
+                    v.size(), mean, v[v.size() / 2], v[static_cast<size_t>(0.95 * (v.size() - 1))], v.back());
+    }
 
     // Map callback
     void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg)
@@ -148,7 +162,9 @@ private:
 
         nav_msgs::msg::Odometry odom_msg;
         try {
-            const rclcpp::Time scan_end_time = scan->header.stamp + rclcpp::Duration::from_seconds(scan->scan_time);
+            // End of the scan: the scan is centred on its stamp (see mapping_node.cpp), so it ends at
+            // stamp + scan_time/2. The previous update's pose is then ~this scan's start pose.
+            const rclcpp::Time scan_end_time = rclcpp::Time(scan->header.stamp) + rclcpp::Duration::from_seconds(0.5 * scan->scan_time);
             geometry_msgs::msg::TransformStamped tf_odom_base =
                 tf_buffer_->lookupTransform("odom", "base_footprint", scan_end_time,
                                             rclcpp::Duration::from_seconds(0.1));
@@ -163,7 +179,12 @@ private:
             return;
         }
 
+        const auto t0 = std::chrono::steady_clock::now();
         const auto est_pose = particle_filter_->update(odom_msg, *scan, map_);
+        if (particle_filter_->lastUpdateRan()) {
+            update_ms_.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            if (update_ms_.size() % 50 == 0) logTiming();
+        }
 
         publishEstPose(est_pose, scan->header.stamp);
         publishCloud(scan->header.stamp);

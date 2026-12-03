@@ -7,8 +7,8 @@
 #include <rclcpp/rclcpp.hpp>
 
 // Constructor
-ParticleFilter::ParticleFilter()
-: num_particles_(NUM_PARTICLES),
+ParticleFilter::ParticleFilter(int num_particles)
+: num_particles_(num_particles),
   action_model_(),
   sensor_model_()
 {
@@ -38,6 +38,7 @@ geometry_msgs::msg::Pose ParticleFilter::update(const nav_msgs::msg::Odometry&  
                                                 const nav_msgs::msg::OccupancyGrid& map)
 {
     bool moved = action_model_.processOdometry(odom);
+    last_update_ran_ = moved;
     if (moved) {
         // only update estimate pose if the robot has moved
         const nav2_msgs::msg::ParticleCloud parent_cloud = particle_cloud_;
@@ -58,8 +59,25 @@ nav2_msgs::msg::ParticleCloud ParticleFilter::resampleParticles(const nav2_msgs:
     std::uniform_real_distribution<double> unif(0.0, 1.0 / num_particles_);
     double random_offset = unif(random_gen);
 
-    // TODO: resample the particles here
-    (void)random_offset; (void)cloud;
+    // Low-variance (systematic) resampling: one random offset, then M equally spaced pointers
+    // into the cumulative weights. O(M), and a particle with weight w is copied ~w*M times
+    // with much less randomness than M independent draws.
+    const size_t n = cloud.particles.size();
+    if (n == 0) return resampled;
+    const double step = 1.0 / num_particles_;
+    const double w_uniform = step;
+    double cumulative = cloud.particles[0].weight;
+    size_t idx = 0;
+    for (int m = 0; m < num_particles_; ++m) {
+        const double u = random_offset + m * step;
+        while (u > cumulative && idx + 1 < n) {
+            ++idx;
+            cumulative += cloud.particles[idx].weight;
+        }
+        nav2_msgs::msg::Particle p = cloud.particles[idx];
+        p.weight = w_uniform;
+        resampled.particles.push_back(p);
+    }
 
     return resampled;
 }
@@ -79,13 +97,17 @@ geometry_msgs::msg::Pose ParticleFilter::computeEstimatePose(const nav2_msgs::ms
         const double w = p.weight;
         const double theta = yawFromQuaternion(p.pose.orientation);
 
-        // TODO: calculate the weighted sum of the particles' pose
-        (void)x; (void)y; (void)cos_sum; (void)sin_sum; (void)w, (void)theta;
+        // Weights are normalised, so these sums are weighted means. Heading is averaged as a
+        // unit vector: the plain mean of +179 deg and -179 deg would be 0 deg, not 180 deg.
+        x       += w * p.pose.position.x;
+        y       += w * p.pose.position.y;
+        cos_sum += w * std::cos(theta);
+        sin_sum += w * std::sin(theta);
     }
 
     geometry_msgs::msg::Pose est;
-    // est.position.x = ?
-    // est.position.y = ?
-    // est.orientation = quaternionFromYaw(?);
+    est.position.x  = x;
+    est.position.y  = y;
+    est.orientation = quaternionFromYaw(std::atan2(sin_sum, cos_sum));
     return est;
 }

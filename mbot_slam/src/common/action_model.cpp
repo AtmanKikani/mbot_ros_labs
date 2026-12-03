@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "common/action_model.hpp"
 #include "common/utils.hpp"
 #include <nav2_msgs/msg/particle.hpp>
@@ -32,21 +33,34 @@ bool ActionModel::processOdometry(const nav_msgs::msg::Odometry& odom)
     const double delta_trans  = std::sqrt(dx*dx + dy*dy);
     const double delta_theta  = angleDiff(theta_curr, theta_prev);
 
-    rot1_ = angleDiff(std::atan2(dy, dx), theta_prev);
-    trans_ = delta_trans;
-    rot2_ = angleDiff(delta_theta, rot1_);
+    if (delta_trans < min_trans_) {
+        // Pure rotation: the direction of a ~0 translation is noise (atan2 of jitter), so
+        // don't let it create a large fake rot1/rot2 pair (and large sqrt(k1*|rot|) noise).
+        rot1_  = 0.0;
+        trans_ = delta_trans;
+        rot2_  = delta_theta;
+    } else {
+        rot1_  = angleDiff(std::atan2(dy, dx), theta_prev);
+        trans_ = delta_trans;
+        // Driving backwards: atan2 points behind the robot (|rot1| > pi/2). Model it as a
+        // negative translation along the heading instead of a ~180 deg turn + forward + ~180 deg turn.
+        if (std::abs(rot1_) > M_PI / 2.0) {
+            rot1_  = angleDiff(rot1_, M_PI);
+            trans_ = -delta_trans;
+        }
+        rot2_ = angleDiff(delta_theta, rot1_);
+    }
 
     const bool moved = (delta_trans >= min_trans_) ||
         (std::abs(delta_theta) >= min_rot_);
 
     if (moved) {
-        (void)rot1_; (void)rot2_; (void)trans_;
-        // TODO: Compute the standard deviation (sqrt of variance) for each motion component.
-        // Noise scales with motion: std = sqrt(k1 * motion)
-        // k1, k2 are defined in action_model.hpp.
-        // rot1_std_  = ?
-        // trans_std_ = ?
-        // rot2_std_  = ?
+        // Variance grows linearly with the size of each motion component (std = sqrt(k * |motion|)).
+        // The small floor keeps std::normal_distribution valid (it requires stddev > 0).
+        constexpr double kMinStd = 1e-6;
+        rot1_std_  = std::max(std::sqrt(k1_ * std::abs(rot1_)),  kMinStd);
+        trans_std_ = std::max(std::sqrt(k2_ * std::abs(trans_)), kMinStd);
+        rot2_std_  = std::max(std::sqrt(k1_ * std::abs(rot2_)),  kMinStd);
     }
 
     prev_odom_ = odom;
@@ -68,12 +82,12 @@ geometry_msgs::msg::Pose ActionModel::propagateParticle(const geometry_msgs::msg
     // Current heading of the particle
     const double theta = yawFromQuaternion(pose.orientation);
 
-    // TODO: with sampled R-T-R values, what is the new pose of the particle
+    // Apply rotate-translate-rotate in the particle's own frame
     geometry_msgs::msg::Pose new_pose = pose;
-    (void)sampled_rot1; (void)sampled_rot2; (void)sampled_trans; (void)theta;
-    // new_pose.position.x = ?
-    // new_pose.position.y = ?
-    // new_pose.orientation = quaternionFromYaw(?);
+    const double heading = theta + sampled_rot1;
+    new_pose.position.x  = pose.position.x + sampled_trans * std::cos(heading);
+    new_pose.position.y  = pose.position.y + sampled_trans * std::sin(heading);
+    new_pose.orientation = quaternionFromYaw(wrapToPi(heading + sampled_rot2));
 
     return new_pose;
 }

@@ -19,6 +19,9 @@ public:
       tf_buffer_(std::make_shared<tf2_ros::Buffer>(this->get_clock())),
       tf_listener_(std::make_shared<tf2_ros::TransformListener>(*tf_buffer_))
     {
+        // deskew:=false treats every ray as fired from the scan-start pose (for A/B comparison)
+        deskew_ = this->declare_parameter<bool>("deskew", true);
+        RCLCPP_INFO(this->get_logger(), "Scan deskew %s", deskew_ ? "ON" : "OFF");
         RCLCPP_INFO(this->get_logger(), "MappingNode will start in 1 second...");
         std::this_thread::sleep_for(std::chrono::seconds(1));
 
@@ -41,6 +44,7 @@ private:
     std::shared_ptr<tf2_ros::Buffer>            tf_buffer_;
     std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
     bool first_scan_received_ = false;
+    bool deskew_ = true;
 
     void scanCallback(sensor_msgs::msg::LaserScan::SharedPtr scan)
     {
@@ -48,11 +52,20 @@ private:
             RCLCPP_INFO(this->get_logger(), "First scan received. Start to mapping...");
             first_scan_received_ = true;
         }
+        // Scan time window. Measured on the slam_test bag (scripts/deskew_timing_sweep.py), the
+        // scan is centred on header.stamp, not started at it: sllidar stamps before
+        // grabScanDataHq() returns an already-running rotation. So rays span stamp +/- scan_time/2.
+        // With deskew off, both poses are taken at the stamp (fair A/B: same centre instant).
+        const double half_window = deskew_ ? 0.5 * scan->scan_time : 0.0;
+        const rclcpp::Time stamp(scan->header.stamp);
+        const rclcpp::Time scan_start_time = stamp - rclcpp::Duration::from_seconds(half_window);
+        const rclcpp::Time scan_end_time   = stamp + rclcpp::Duration::from_seconds(half_window);
+
         // Lookup pose at first ray, bail out if unavailable
         geometry_msgs::msg::Pose scan_start_pose;
         try {
             geometry_msgs::msg::TransformStamped tf =
-                tf_buffer_->lookupTransform("odom", "lidar_link", scan->header.stamp,
+                tf_buffer_->lookupTransform("odom", "lidar_link", scan_start_time,
                                             rclcpp::Duration::from_seconds(0.1));
             scan_start_pose.position.x  = tf.transform.translation.x;
             scan_start_pose.position.y  = tf.transform.translation.y;
@@ -64,7 +77,6 @@ private:
         }
 
         // Lookup pose at last ray, falls back to start pose
-        const rclcpp::Time scan_end_time = scan->header.stamp + rclcpp::Duration::from_seconds(scan->scan_time);
         geometry_msgs::msg::Pose scan_end_pose = scan_start_pose;
         try {
             geometry_msgs::msg::TransformStamped tf =
@@ -92,10 +104,13 @@ private:
                 ray.origin.x, ray.origin.y, ray.theta, ray.range, grid_);
 
             if (!ray_cells.empty()) {
+                // Every cell the beam passed through is evidence of free space...
                 for (size_t j = 0; j + 1 < ray_cells.size(); ++j) {
-                    // TODO: we fill up the occupancy grid here
-                    // Hint: use markCellFree() or markCellOccupied()
+                    grid_.markCellFree(ray_cells[j].first, ray_cells[j].second);
                 }
+                // ...and the cell it ended in (Bresenham puts it last) is evidence of an obstacle.
+                const auto& hit = ray_cells.back();
+                grid_.markCellOccupied(hit.first, hit.second);
             }
         }
     }

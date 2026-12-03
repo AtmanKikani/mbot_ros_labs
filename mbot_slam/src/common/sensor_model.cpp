@@ -59,18 +59,24 @@ double SensorModel::likelihood(const MovingLaserScan& scan,
         int gx, gy;
         if (!worldToGrid(end_x, end_y, map, gx, gy)) continue;
 
-        // Check endpoint cell
-        double log_odds = occupancyToLogOdds(getOccupancy(gx, gy, map));
-        if (log_odds > 0) { 
-            // TODO: The endpoint is a hit, how do we score the ray?
-            // score = ?
+        // Endpoint lands on a wall: full credit (the wall's confidence, in log-odds).
+        const double log_odds = occupancyToLogOdds(getOccupancy(gx, gy, map));
+        if (log_odds > 0) {
+            score += log_odds;
+            continue;
         }
-        // TODO: if endpoint cell not a hit - check one cell after (along ray)
-        // TODO: if cell after not a hit - check one cell before (along ray)
-        // Hint if we check before/after cell, we take a fraction
-        // you can use ADJACENT_FRACTION in sensor_model.hpp
-        // you can also tune RAY_STRIDE to skip ray for faster computing
-        (void)res;
+        // Near miss: give partial credit if the wall is one cell beyond or before the endpoint.
+        // This widens the likelihood a little, so particles slightly off the true pose still get
+        // gradient instead of zero weight (cells are 5 cm; a ray is quantised by up to half a cell).
+        int ax, ay;
+        if (worldToGrid(end_x + res * dx, end_y + res * dy, map, ax, ay)) {
+            const double lo_after = occupancyToLogOdds(getOccupancy(ax, ay, map));
+            if (lo_after > 0) { score += ADJACENT_FRACTION * lo_after; continue; }
+        }
+        if (worldToGrid(end_x - res * dx, end_y - res * dy, map, ax, ay)) {
+            const double lo_before = occupancyToLogOdds(getOccupancy(ax, ay, map));
+            if (lo_before > 0) { score += ADJACENT_FRACTION * lo_before; }
+        }
     }
 
     return score;
