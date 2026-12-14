@@ -13,29 +13,50 @@ We provide implementations of common robotic motion control strategies:
 
 Controllers subscribes to `/waypoints`, publishes `/cmd_vel`.
 
-1. Select controllers in `controller_node.cpp`
-    ```cpp
-    // To switch controllers, change the include and the type of controller_ below.
-    #include "controllers/rtr_controller.hpp"
-    // #include "controllers/pure_pursuit_controller.hpp"
-    // #include "controllers/example_controller.hpp"
-
-    using Controller = RTRController;
-    // using Controller = PurePursuitController;
-    // using Controller = ExampleController;
-    ```
-2. Compile, then run the controller node (odom based)
+1. Both controllers are compiled in; choose one at runtime (Team 5 change, default `rtr`):
     ```bash
     cd ~/mbot_ros_labs
     source install/setup.bash
-    ros2 run mbot_nav controller_node
+    ros2 run mbot_nav controller_node                                         # RTR
+    ros2 run mbot_nav controller_node --ros-args -p controller:=pure_pursuit  # Pure pursuit
     ```
+    Shared parameters: `max_linear_vel`, `max_angular_vel`, `kp_angular`, `max_{linear,angular}_{accel,decel}`.
+    Add `-p use_localization:=true` to drive on the SLAM/MCL pose.
+2. **Regulated pure pursuit, two modes** (Team 5, 2026-12-13). `-p mode:=precise|race` sets every pure pursuit default;
+    any parameter given after it overrides one value.
+    - `precise` (default): 0.25 m/s, accel 0.5 m/s^2, stops and turns in place at corners sharper than ~70 deg.
+      Clean straight lines and in-place turns for odometry, SLAM, exploration and the accuracy run.
+    - `race`: rounds every corner except U-turns at the measured envelope. Wheel limits L 0.60 / R 0.57 m/s at
+      9.45 V, scaled down with the live battery voltage (`/battery_adc`). Adaptive lookahead 0.7 s x v
+      (0.25-0.45 m), 0.1 s latency compensation, braking 1 m/s^2 into corners and stops.
+    - Regulation (both modes): the forward speed is the lowest of the cruise speed, each wheel's top speed on this
+      arc (`v (1 -/+ B kappa)`), `max_angular_vel / |kappa|`, `sqrt(max_lateral_accel / |kappa|)`, a corner preview
+      (brake so the robot enters each rounded corner at its allowed speed), and braking to the next stop.
+      The node logs once a second which of these is limiting (`limit: wheel_right`, `corner`, ...).
+    - Parameters: `lookahead`, `lookahead_time` (0 = fixed lookahead), `lookahead_min/max`,
+      `wheel_speed_max_left/right`, `battery_v_ref`, `battery_v_stall`, `base_radius`, `max_lateral_accel`, `latency`,
+      `stop_turn_angle`, `corner_preview`, `goal_threshold`, `heading_threshold`.
+    - Unchanged from the CP3 version: it steers along the arc to the lookahead point, slows down instead of clipping
+      the turn rate, turns in place at the start, at stop vertices and for the final heading. Intermediate waypoint
+      thetas are ignored; the last one is used.
 3. Test with a square trajectory publisher
     ```bash
     cd ~/mbot_ros_labs
     source install/setup.bash
     ros2 run mbot_nav square_publisher
     ```
+4. Event 1 path (24 ft loop, robot on Start facing the first leg). `scale:=0.5` gives a half-size practice copy:
+    ```bash
+    ros2 run mbot_nav controller_node --ros-args -p controller:=pure_pursuit -p mode:=race
+    ros2 run mbot_nav event1_publisher        # -p loops:=2, -p final_theta_deg:=-90.0, -p scale:=0.5
+    ```
+5. Offline simulation with the measured drive model (wheel lag 0.1 s, battery-dependent top speed, firmware
+    desaturation, 0.42% wheel mismatch, 18 Hz delayed /odom). It runs the real controller code; no robot needed:
+    ```bash
+    ros2 run mbot_nav controller_sim path=event1 mode=race          # path=square, vbat=8.0, tau=0.2, csv=/path/out.csv
+    ros2 run mbot_nav controller_sim mode=race lookahead_time=0.9   # any controller parameter as name=value
+    ```
+    Event 1, simulated: race 15.0 s (cones >= 27 cm away, stop 2 cm from the goal); precise 44 s.
 ## Navigation
 
 ### Test planners offline

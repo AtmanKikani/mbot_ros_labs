@@ -61,7 +61,21 @@ add_executable(maze_publisher
 )
 ament_target_dependencies(maze_publisher rclcpp geometry_msgs mbot_interfaces)
 
+# event1_publisher: the Event 1 path (class announcement 2026-12-13)
+add_executable(event1_publisher
+  src/event1_publisher.cpp
+)
+ament_target_dependencies(event1_publisher rclcpp geometry_msgs mbot_interfaces)
+
+# controller_sim: offline simulation of regulated pure pursuit with the measured drive model
+add_executable(controller_sim
+  src/controllers/pure_pursuit_controller.cpp
+  src/tools/controller_sim.cpp
+)
+ament_target_dependencies(controller_sim ${DEPS})
+
 install(TARGETS navigation_node exploration_node controller_node square_publisher maze_publisher
+  event1_publisher controller_sim
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY launch/ DESTINATION share/${PROJECT_NAME}/launch)
