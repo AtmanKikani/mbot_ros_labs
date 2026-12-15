@@ -44,6 +44,7 @@ ament_target_dependencies(exploration_node ${DEPS})
 add_executable(controller_node
   src/controllers/rtr_controller.cpp
   src/controllers/pure_pursuit_controller.cpp
+  src/controllers/raceline_controller.cpp
   src/controllers/example_controller.cpp
   src/controller_node.cpp
 )
@@ -74,7 +75,16 @@ add_executable(controller_sim
 )
 ament_target_dependencies(controller_sim ${DEPS})
 
-install(TARGETS navigation_node exploration_node controller_node square_publisher maze_publisher
+# raceline: planned line for the Event 1 speed run (scripts/event1_raceline.py) and its Monte Carlo check
+add_executable(raceline_publisher src/raceline_publisher.cpp)
+ament_target_dependencies(raceline_publisher rclcpp geometry_msgs mbot_interfaces)
+add_executable(raceline_sim
+  src/controllers/raceline_controller.cpp
+  src/tools/raceline_sim.cpp
+)
+ament_target_dependencies(raceline_sim ${DEPS})
+
+install(TARGETS raceline_publisher raceline_sim navigation_node exploration_node controller_node square_publisher maze_publisher
   event1_publisher controller_sim
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 

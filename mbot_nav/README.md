@@ -50,7 +50,18 @@ Controllers subscribes to `/waypoints`, publishes `/cmd_vel`.
     ros2 run mbot_nav controller_node --ros-args -p controller:=pure_pursuit -p mode:=race
     ros2 run mbot_nav event1_publisher        # -p loops:=2, -p final_theta_deg:=-90.0, -p scale:=0.5
     ```
-5. Offline simulation with the measured drive model (wheel lag 0.1 s, battery-dependent top speed, firmware
+5. **Event 1 speed run, planned racing line** (Team 5, 2026-12-15; run on the robot at full speed). Cuts the 7.32 m path to about
+    5.5 m around the cones. `controller:=raceline` tracks the line's curvature directly instead of chasing a lookahead point.
+    ```bash
+    python3 src/mbot_nav/scripts/event1_raceline.py --start-heading 0 --clearance 0.05 --cone-radius 0.035 --out line.csv --plot line.png
+    ros2 run mbot_nav raceline_sim file=line.csv runs=1000        # chance of hitting a cone with realistic errors
+    ros2 run mbot_nav controller_node --ros-args -p controller:=raceline -p race_speed_scale:=0.6
+    ros2 run mbot_nav raceline_publisher --ros-args -p file:=$PWD/line.csv
+    ```
+    It refuses to start unless the robot is within 5 cm / 10 deg of the line's start (call `/reset_odometry` first), and
+    stops if it gets 10 cm off the line or `/odom` goes quiet. It ends near Start with a short turn in place.
+    Needs SciPy. Parameters: `race_*` (see `raceline_controller.hpp`). The speeds follow the live battery voltage.
+6. Offline simulation with the measured drive model (wheel lag 0.1 s, battery-dependent top speed, firmware
     desaturation, 0.42% wheel mismatch, 18 Hz delayed /odom). It runs the real controller code; no robot needed:
     ```bash
     ros2 run mbot_nav controller_sim path=event1 mode=race          # path=square, vbat=8.0, tau=0.2, csv=/path/out.csv
