@@ -2,6 +2,7 @@
 
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/pose2_d.hpp>
+#include <limits>
 #include <string>
 #include <vector>
 #include "utils.hpp"
@@ -30,9 +31,17 @@ public:
     // Set every tunable to the defaults of a mode: "precise" or "race". Returns false for an unknown mode.
     bool applyMode(const std::string& mode);
 
-    // Load the full path. The robot's current position becomes the start of the first segment.
+    // Load the full path. The robot's current position becomes the start of the first segment. A plan that arrives
+    // while driving keeps the current speed. current_theta is only needed for fine_approach.
     void setPlan(const std::vector<geometry_msgs::msg::Pose2D>& waypoints,
-                 double current_x, double current_y);
+                 double current_x, double current_y,
+                 double current_theta = std::numeric_limits<double>::quiet_NaN());
+
+    // Drop the plan and brake to a stop within the deceleration limit.
+    void stop();
+    // Tell the controller what was really commanded when something downstream (safety layer) changed it, so that
+    // speeding up again starts from there.
+    void setLastCommand(double v, double w) { last_v_ = v; last_w_ = w; }
 
     // Compute cmd_vel toward the lookahead point. Returns zero twist when there is no active plan.
     geometry_msgs::msg::Twist computeVelocityCommands(double x, double y, double theta);
@@ -71,6 +80,8 @@ public:
     double max_ang_decel       = 3.0;   // rad/s^2
     double min_linear_speed    = 0.04;  // m/s: floor so the robot doesn't stall short of the goal (deadband)
     double min_angular_speed   = 0.15;  // rad/s: same for in-place rotations
+    bool   fine_approach       = false; // a plan shorter than fine_distance is a small correction: turn to face it
+    double fine_distance       = 0.12;  // m  first, and reverse instead when the goal is behind the robot
 
     // Battery voltage (filtered by the caller). The wheel limits shrink with it, as the firmware's model
     // does; they never grow above the measured values. Readings below 6 V are ignored (USB-powered / no data).
@@ -81,7 +92,7 @@ public:
     double speedLimitForCurvature(double kappa, const char** reason = nullptr) const;
 
 private:
-    enum class State { IDLE, ROTATE_IN_PLACE, TRACK, ROTATE_TO_FINAL };
+    enum class State { IDLE, ROTATE_IN_PLACE, TRACK, ROTATE_TO_FINAL, STOPPING };
     State state_{State::IDLE};
 
     std::vector<geometry_msgs::msg::Pose2D> path_;  // path_[0] = robot position when the plan arrived
@@ -90,6 +101,7 @@ private:
     size_t seg_{0};                                 // current segment: path_[seg_] -> path_[seg_ + 1]
     double final_theta_{0.0};
     double last_v_{0.0}, last_w_{0.0};
+    bool fine_{false}, reverse_{false};             // this plan is a small correction / is driven backwards
     double L_{0.3};                                 // lookahead used this tick
     const char* limit_reason_{"idle"};
     double kv_{1.0};                                // battery scale of the wheel limits

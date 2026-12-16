@@ -32,10 +32,10 @@ private:
     int width_, height_;
     std::vector<float> log_odds_;  // flat row-major grid; NaN = unknown
 
-    const float kHitLogOdds = 0.85f;  
-    const float kMissLogOdds = -0.4f;
-    const float kMinLogOdds = -2.0f;
-    const float kMaxLogOdds = 3.5f;
+    static constexpr float kHitLogOdds = 0.85f;
+    static constexpr float kMissLogOdds = -0.4f;
+    static constexpr float kMinLogOdds = -2.0f;
+    static constexpr float kMaxLogOdds = 3.5f;
 };
 
 // Bresenham-style ray tracing from sensor origin to hit

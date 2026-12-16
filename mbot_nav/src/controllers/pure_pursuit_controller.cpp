@@ -103,11 +103,17 @@ double PurePursuitController::cornerSpeedCap(double x, double y) const
     return cap;
 }
 
+void PurePursuitController::stop()
+{
+    if (state_ != State::IDLE) state_ = State::STOPPING;
+}
+
 void PurePursuitController::setPlan(
     const std::vector<geometry_msgs::msg::Pose2D>& waypoints,
-    double current_x, double current_y)
+    double current_x, double current_y, double current_theta)
 {
     if (waypoints.empty()) return;
+    const bool moving = state_ != State::IDLE;
 
     // Path = robot position, then the waypoints. Drop zero-length segments (repeated points).
     path_.clear();
@@ -129,10 +135,28 @@ void PurePursuitController::setPlan(
         turn_[k] = wrapToPi(h_out - h_in);
         stop_[k] = std::fabs(turn_[k]) > stop_turn_angle;
     }
-    last_v_ = last_w_ = 0.0;
+    // A new plan while driving (replanning) continues at the current speed: restarting from 0 made the robot jolt at
+    // every replan. The slew limits below still bound any change.
+    if (!moving) last_v_ = last_w_ = 0.0;
 
     // Only one point left: we are already on the goal, just turn to its heading.
     state_ = (path_.size() < 2) ? State::ROTATE_TO_FINAL : State::TRACK;
+
+    fine_ = reverse_ = false;
+    if (fine_approach && std::isfinite(current_theta) && state_ == State::TRACK) {
+        double length = 0.0;
+        for (size_t k = 0; k + 1 < path_.size(); ++k) length += std::hypot(path_[k + 1].x - path_[k].x, path_[k + 1].y - path_[k].y);
+        if (length < fine_distance) {
+            // Pure pursuit can't remove a sideways error of 1-3 cm on an arc: face the point (or turn the back to it,
+            // whichever is less turning), drive straight, then turn to the final heading.
+            path_.erase(path_.begin() + 1, path_.end() - 1);
+            stop_.assign(2, false); stop_.back() = true; turn_.assign(2, 0.0);
+            fine_ = true;
+            const double bearing = std::atan2(path_[1].y - current_y, path_[1].x - current_x);
+            reverse_ = std::fabs(wrapToPi(bearing - current_theta)) > M_PI_2;
+            state_ = State::ROTATE_IN_PLACE;
+        }
+    }
 }
 
 bool PurePursuitController::findLookaheadPoint(
@@ -221,6 +245,12 @@ geometry_msgs::msg::Twist PurePursuitController::computeVelocityCommands(double 
         last_v_ = last_w_ = 0.0;
         return cmd;
     }
+    if (state_ == State::STOPPING && std::fabs(last_v_) < 1e-3 && std::fabs(last_w_) < 1e-3) {
+        state_ = State::IDLE;
+        limit_reason_ = "idle";
+        last_v_ = last_w_ = 0.0;
+        return cmd;
+    }
 
     // Latency compensation: act on where the robot will be when this command takes effect.
     if (latency > 0.0) {
@@ -237,27 +267,30 @@ geometry_msgs::msg::Twist PurePursuitController::computeVelocityCommands(double 
     if (state_ == State::TRACK || state_ == State::ROTATE_IN_PLACE) {
         // Arrived: along-track distance to the goal (not Euclidean), so a small sideways offset can't stop
         // us from finishing and an overshoot ends the plan instead of making the robot turn back.
-        if (onLastSegment() && alongTrackToSegmentEnd(x, y) < goal_threshold) {
+        if (onLastSegment() && alongTrackToSegmentEnd(x, y) < (fine_ ? 0.5 * goal_threshold : goal_threshold)) {
             state_ = State::ROTATE_TO_FINAL;
         } else {
             double lx, ly;
             findLookaheadPoint(x, y, lx, ly);
             // Lookahead point in the robot frame
             const double dx = lx - x, dy = ly - y;
-            const double xr =  std::cos(theta) * dx + std::sin(theta) * dy;
-            const double yr = -std::sin(theta) * dx + std::cos(theta) * dy;
-            const double alpha = std::atan2(yr, xr);   // bearing of the lookahead point
+            const double front = reverse_ ? theta + M_PI : theta;   // the end of the robot that leads
+            const double xr =  std::cos(front) * dx + std::sin(front) * dy;
+            const double yr = -std::sin(front) * dx + std::cos(front) * dy;
+            double alpha = std::atan2(yr, xr);         // bearing of the lookahead point
             const double Ld = std::hypot(xr, yr);
+            // Small correction: hold the direction of the line. The bearing to a point 1-3 cm away is mostly pose noise.
+            if (fine_) alpha = wrapToPi(std::atan2(path_[1].y - path_[0].y, path_[1].x - path_[0].x) - front);
 
             if (state_ == State::TRACK && std::fabs(alpha) > rotate_in_place_angle) state_ = State::ROTATE_IN_PLACE;
-            if (state_ == State::ROTATE_IN_PLACE && std::fabs(alpha) < resume_angle)  state_ = State::TRACK;
+            if (state_ == State::ROTATE_IN_PLACE && std::fabs(alpha) < (fine_ ? 0.05 : resume_angle))  state_ = State::TRACK;
 
             if (state_ == State::ROTATE_IN_PLACE) {
                 w = rotateCommand(alpha);
             } else {
                 // Arc through the robot and the lookahead point: curvature = 2 sin(alpha) / Ld.
                 // Ld is floored so the curvature doesn't blow up when the goal is very close.
-                const double kappa = 2.0 * std::sin(alpha) / std::max(Ld, 0.5 * L_);
+                const double kappa = 2.0 * std::sin(alpha) / (fine_ ? L_ : std::max(Ld, 0.5 * L_));
                 // Regulation: slow down rather than clip w, so the robot stays on the arc.
                 v = speedLimitForCurvature(kappa, &limit_reason_);
                 const double vc = cornerSpeedCap(x, y);
@@ -267,7 +300,9 @@ geometry_msgs::msg::Twist PurePursuitController::computeVelocityCommands(double 
                                             std::max(0.0, remainingPathLength(x, y) - goal_threshold));
                 if (vb < v) { v = vb; limit_reason_ = "stop"; }
                 v = std::max(v, min_linear_speed);
+                if (fine_) v = min_linear_speed;   // faster would overshoot by more than the correction (0.16 s lag)
                 w = v * kappa;
+                if (reverse_) v = -v;
             }
         }
     }

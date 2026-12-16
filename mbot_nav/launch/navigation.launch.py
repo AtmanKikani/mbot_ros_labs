@@ -53,7 +53,8 @@ def generate_launch_description():
         executable='controller_node',
         name='controller_node',
         output='screen',
-        parameters=[{'use_localization': True}]
+        # localization_node stamps its pose at mid-scan (0.27 s old, up to 0.47 s): allow more than the default 0.5 s
+        parameters=[{'use_localization': True, 'controller': 'pure_pursuit', 'pose_timeout': 0.8}]
     )
 
     return LaunchDescription([

@@ -1,0 +1,21 @@
+# AprilTags for Event 2: nested Custom48h12, 90 mm printed width. The detector wants the black border's edge: 54 mm.
+# Only the outer tags are listed, so the detector ignores the inner ones (20, 30, ... 90). The inner tag of tag 1 is also
+# an ID 10 and would read five times too far away: event2_mission filters it out.
+/**:
+    ros__parameters:
+        image_transport: raw
+        family: Custom48h12
+        size: 0.054
+        max_hamming: 0
+        detector:
+            threads: 1
+            decimate: 4.0
+            blur: 0.0
+            refine: True
+            sharpening: 0.25
+            debug: False
+        pose_estimation_method: "pnp"
+        tag:
+            ids:    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+            frames: [tag_1, tag_2, tag_3, tag_4, tag_5, tag_6, tag_7, tag_8, tag_9, tag_10]
+            sizes:  [0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054]
