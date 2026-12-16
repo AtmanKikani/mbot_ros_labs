@@ -11,11 +11,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 PAGE = b"""<!doctype html><title>MBot live map</title><meta name=viewport content="width=device-width"><style>body{margin:0;background:#cdcdcd;height:100vh;display:flex;align-items:center;justify-content:center}
 img{max-width:100vw;max-height:100vh}</style><img id=m><script>const m=document.getElementById('m');const go=()=>{m.src='/map.png?'+Date.now()};m.onload=()=>setTimeout(go,300);m.onerror=()=>setTimeout(go,1000);go()</script>"""
-grid = None; pose = None; seen = 0.0; trail = []; tags = []; plan = []; lock = threading.Lock(); cache = (0.0, b"")
+grid = None; clean = 0.0; pose = None; seen = 0.0; trail = []; tags = []; plan = []; lock = threading.Lock(); cache = (0.0, b"")
 
 
-def on_map(m):
-    global grid
+def on_map(m, is_clean=False):                          # Event 2 also sends a cleaned map: show that one while it comes
+    global grid, clean
+    if is_clean: clean = time.time()
+    elif time.time() - clean < 3: return
     g = np.array(m.data, np.int8).reshape(m.info.height, m.info.width)
     with lock: grid = (g, m.info.resolution, m.info.origin.position.x, m.info.origin.position.y)
 
@@ -72,7 +74,7 @@ class Page(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     rclpy.init(); n = rclpy.create_node("live_map"); keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    n.create_subscription(OccupancyGrid, "/map", on_map, keep); n.create_subscription(PoseArray, "/tag_obstacles", on_tags, keep)
+    n.create_subscription(OccupancyGrid, "/map", on_map, keep); n.create_subscription(OccupancyGrid, "/map_clean", lambda m: on_map(m, True), keep); n.create_subscription(PoseArray, "/tag_obstacles", on_tags, keep)
     n.create_subscription(PoseWithCovarianceStamped, "/estimated_pose", on_pose, 10); n.create_subscription(Path, "/planned_path", on_plan, 10)
     srv = ThreadingHTTPServer(("", PORT), Page); srv.daemon_threads = True; threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Live map on port {PORT}. Ctrl+C ends it.", flush=True)

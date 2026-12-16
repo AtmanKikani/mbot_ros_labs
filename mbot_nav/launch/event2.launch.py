@@ -28,7 +28,7 @@ def setup(context):
                                 'exposure_us': int(LaunchConfiguration('exposure_us').perform(context))}])
     return [
         Node(package='mbot_slam', executable='slam_node', name='slam_node', output='screen',
-             parameters=[{'mode': 'slam' if mode == 'map' else 'localize', 'run_dir': run_dir}]),
+             parameters=[{'mode': 'slam' if mode == 'map' else 'localize', 'run_dir': run_dir, 'clean_copy': True}]),
         Node(package='mbot_nav', executable='navigation_node', name='navigation_node', output='screen',
              parameters=[{'pose_source': 'tf'}]),
         Node(package='mbot_nav', executable='controller_node', name='controller_node', output='screen',

@@ -194,7 +194,7 @@ void ScanSlam::insert(const std::vector<Pt2>& scan)
     uniq(hits); uniq(free);
     for (const auto& h : hits) grid_.markCellOccupied(h.first, h.second);
     for (const auto& f : free) if (!std::binary_search(hits.begin(), hits.end(), f)) grid_.markCellFree(f.first, f.second);
-    if (clean_map) {
+    if (clean_map || clean_copy) {
         const size_t N = static_cast<size_t>(grid_.getWidth()) * grid_.getHeight(); hits_.resize(N); passes_.resize(N);
         for (const auto& h : hits) if (const int i = grid_.gridToIndex(h.first, h.second); i >= 0 && hits_[i] < 65535) ++hits_[i];
         for (const auto& f : free) if (const int i = grid_.gridToIndex(f.first, f.second); i >= 0 && passes_[i] < 65535 && !std::binary_search(hits.begin(), hits.end(), f)) ++passes_[i];
@@ -282,7 +282,7 @@ ScanSlam::Located ScanSlam::locate(const std::vector<Pt2>& scan) const
 // With clean_map a wall needs several scans that agree, and only what the robot can reach from where it is gets drawn.
 std::vector<int8_t> ScanSlam::picture() const
 {
-    if (!clean_map || hits_.empty()) return grid_.getOccupancyGrid();
+    if (hits_.empty()) return grid_.getOccupancyGrid();
     const int w = grid_.getWidth(), h = grid_.getHeight(), need = std::clamp(keyframes_ / 8, 1, 5);
     std::vector<int8_t> out(hits_.size(), -1); std::vector<int> todo;
     auto wall = [&](int i) { return hits_[i] >= need && hits_[i] * 4 >= passes_[i]; };
@@ -300,18 +300,30 @@ std::vector<int8_t> ScanSlam::picture() const
     const auto seen = out;                                      // walls are up to 2 cells thick, and closed at the corners
     for (int y = 1; y < h - 1; ++y) for (int x = 1; x < w - 1; ++x) { const int i = y * w + x; if (seen[i] != 100) continue;
         for (int b = -1; b <= 1; ++b) for (int a = -1; a <= 1; ++a) if (const int k = i + b * w + a; out[k] < 0 && wall(k)) out[k] = 100; }
+    std::vector<char> done(out.size(), 0);                      // specks: wall bits of fewer than 5 connected cells (10 cm2)
+    for (int i = 0; i < w * h; ++i) {
+        if (out[i] != 100 || done[i]) continue;
+        std::vector<int> bit{i}; done[i] = 1;
+        for (size_t q = 0; q < bit.size(); ++q) for (int b = -1; b <= 1; ++b) for (int a = -1; a <= 1; ++a)
+            if (const int k = grid_.gridToIndex(bit[q] % w + a, bit[q] / w + b); k >= 0 && out[k] == 100 && !done[k]) { done[k] = 1; bit.push_back(k); }
+        if (bit.size() < 5) for (int k : bit) out[k] = 0;
+    }
     return out;
 }
 
 bool ScanSlam::save(const std::string& dir) const
 {
-    const auto occ = picture(); const int w = grid_.getWidth(), h = grid_.getHeight();
-    std::ofstream f(dir + "/map.pgm", std::ios::binary); f << "P5\n" << w << " " << h << "\n255\n";
-    for (int y = h - 1; y >= 0; --y) for (int x = 0; x < w; ++x) { const int v = occ[y * w + x]; f.put(static_cast<char>(v < 0 ? 205 : v >= 50 ? 0 : 254)); }
+    const int w = grid_.getWidth(), h = grid_.getHeight();
+    auto write = [&](const std::string& name, const std::vector<int8_t>& occ) {
+        std::ofstream f(dir + name, std::ios::binary); f << "P5\n" << w << " " << h << "\n255\n";
+        for (int y = h - 1; y >= 0; --y) for (int x = 0; x < w; ++x) { const int v = occ[y * w + x]; f.put(static_cast<char>(v < 0 ? 205 : v >= 50 ? 0 : 254)); }
+        f.flush(); return f.good(); };
+    const bool written = write("/map.pgm", clean_map ? picture() : grid_.getOccupancyGrid());
+    if (clean_copy) write("/map_clean.pgm", picture());
     std::ofstream y(dir + "/map.yaml");
     y << "image: map.pgm\nmode: trinary\nresolution: " << grid_.getResolution() << "\norigin: [" << grid_.getOriginX() << ", " << grid_.getOriginY() << ", 0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n";
-    f.flush(); y.flush();
-    return f.good() && y.good() && map_.save(dir + "/points.bin");
+    y.flush();
+    return written && y.good() && map_.save(dir + "/points.bin");
 }
 
 bool ScanSlam::load(const std::string& dir)

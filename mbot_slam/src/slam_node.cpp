@@ -31,10 +31,11 @@ public:
         dir_ = declare_parameter<std::string>("run_dir", std::string(home ? home : ".") + "/mbot_ros_labs/Competition/event2_runs/latest");
         center_offset_ = declare_parameter<double>("scan_center_offset", -1.0);
         slam_.max_range = declare_parameter<double>("max_range", slam_.max_range);
-        slam_.clean_map = declare_parameter<bool>("clean_map", false);
+        slam_.clean_map = declare_parameter<bool>("clean_map", false); slam_.clean_copy = declare_parameter<bool>("clean_copy", false) && !localize_;
 
         const auto latched = rclcpp::QoS(1).transient_local();
         map_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>("/map", latched);
+        if (slam_.clean_copy) clean_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>("/map_clean", latched);      // to look at, not to drive by
         status_pub_ = create_publisher<std_msgs::msg::String>("/slam_status", latched);
         pose_pub_ = create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>("/estimated_pose", 10);
         path_pub_ = create_publisher<nav_msgs::msg::Path>("/estimated_path", 10);
@@ -63,7 +64,7 @@ private:
     std::optional<Pose2> map_odom_; rclcpp::Time last_good_{0, 0, RCL_ROS_TIME}; int bad_{0}, ambiguous_{0}, n_{0};
     std::optional<Pose2> found_; Pose2 found_odom_;
     nav_msgs::msg::Path path_, odom_path_;
-    rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;
+    rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_, clean_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
     rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_pub_;
     rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_, odom_path_pub_;
@@ -143,7 +144,8 @@ private:
         const auto& g = slam_.grid(); nav_msgs::msg::OccupancyGrid m; m.header.frame_id = "map"; m.header.stamp = now();
         m.info.resolution = g.getResolution(); m.info.width = g.getWidth(); m.info.height = g.getHeight();
         m.info.origin.position.x = g.getOriginX(); m.info.origin.position.y = g.getOriginY(); m.info.origin.orientation.w = 1.0;
-        m.data = slam_.picture(); map_pub_->publish(m);
+        m.data = slam_.clean_map ? slam_.picture() : g.getOccupancyGrid(); map_pub_->publish(m);
+        if (clean_pub_) { m.data = slam_.picture(); clean_pub_->publish(m); }
     }
 
     static void addTo(nav_msgs::msg::Path& path, const Pose2& x, const rclcpp::Time& t)

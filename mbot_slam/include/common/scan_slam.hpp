@@ -57,13 +57,14 @@ public:
     bool started() const { return started_; }
     int keyframes() const { return keyframes_; }
     const OccupancyGrid& grid() const { return grid_; }
-    std::vector<int8_t> picture() const;            // what is shown and saved: the grid, or with clean_map only its confirmed walls
+    std::vector<int8_t> picture() const;            // the grid, or with clean_map or clean_copy only its confirmed walls
 
     bool save(const std::string& dir) const;        // map.pgm, map.yaml, points.bin
     bool load(const std::string& dir);
 
     double max_range = 4.0, odom_sigma_scale = 3.0;
-    bool clean_map = false;                         // closed courses only (Event 1), see picture()
+    bool clean_map = false;                         // map.pgm and /map are the picture (Event 1: nothing drives by the map)
+    bool clean_copy = false;                        // the picture goes to map_clean.pgm and /map_clean; navigation keeps the full grid (Event 2)
 
 private:
     bool align(const std::vector<Pt2>& p, Pose2& x, const double* sigma, const std::array<double, 2>& gates,

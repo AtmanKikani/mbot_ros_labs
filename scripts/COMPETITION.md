@@ -52,17 +52,20 @@ cd ~/mbot_ros_labs/src/scripts
 
 Each event can be run several times and the best run counts. So bank a safe run first.
 
-## 5. Test state (2026-12-16)
+## 5. Results on the competition day (2026-12-16)
 The forklift must be **off** for Events 1 and 2: the safety distances assume it.
 
-| Part | On the robot | In the simulator (sim-v2) |
-|---|---|---|
-| Event 2 mapping + Level 3 | Complete in run_3: 4 of 4 tags, both ends within 0.4 cm | 6 of 6 mazes, no contact |
-| Two small Event 2 changes after run_3 (looser final heading, camera check on arrival) | no | no |
-| `accuracy` with SLAM | **never** | 6 of 6: 44-52 s, at most 2.1 cm off, map Excellent |
-| `speed` | same controller and path drove 15.4 s; this command never | 3 of 3: 15 s |
-| `race` | same line and settings drove 9.99 s; this command never | 6 of 6 finished in about 10 s, **1 of 6 brushed a cone** |
-| `calib` | **never** | no |
-| Stop button, Events 1 and calibration | only with a stand-in robot | - |
+| Part | On the robot |
+|---|---|
+| Event 2 mapping | `comp2` 151 s, `comp3` 161 s: 4 of 4 tags, ends 0.2 and 0.6 cm off by SLAM. `comp3` with the clean map (full points) |
+| Event 2 Level 3 | `comp2`: 139 s, 4 of 4 tags in order, end 0.4 cm off |
+| `accuracy` with SLAM | 45.3 and 45.2 s, ends 0.2 and 0.3 cm off |
+| Racing line, 5 cm gap (what `race` drives) | 9.2 s at 11.4 V, **bumped 2 cones** |
+| Racing line, 6.5 cm gap (`old_10cm_cones/event1_5cm.csv`) | 9.4 s, cones not reported |
+| Racing line, 9.5 cm gap (`old_10cm_cones/event1_8cm.csv`) | 9.9 s, clean |
+| `event1_full_gap65_end8.csv`, `event1_full_gap55_end8.csv` | no run recorded. Simulated 9.4 and 9.3 s |
+| `calib`, and `speed` as a command | never |
 
-So do one `accuracy` run and one `speed` run on the practice track before they count.
+**Without a gamepad:** `./event2_run.sh map|patrol|accuracy <name>`, then type `go`. Only Ctrl+C stops the robot then.
+**A racing line without lidar or gamepad** (Enter starts it): `ros2 launch mbot_nav event1.launch.py mode:=race run_dir:=<folder> line:=<csv>`
+**Live map for the judge:** `python3 live_map.py`, then open `http://<robot address>:8080`.
