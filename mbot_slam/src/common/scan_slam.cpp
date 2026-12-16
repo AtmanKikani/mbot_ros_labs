@@ -194,6 +194,11 @@ void ScanSlam::insert(const std::vector<Pt2>& scan)
     uniq(hits); uniq(free);
     for (const auto& h : hits) grid_.markCellOccupied(h.first, h.second);
     for (const auto& f : free) if (!std::binary_search(hits.begin(), hits.end(), f)) grid_.markCellFree(f.first, f.second);
+    if (clean_map) {
+        const size_t N = static_cast<size_t>(grid_.getWidth()) * grid_.getHeight(); hits_.resize(N); passes_.resize(N);
+        for (const auto& h : hits) if (const int i = grid_.gridToIndex(h.first, h.second); i >= 0 && hits_[i] < 65535) ++hits_[i];
+        for (const auto& f : free) if (const int i = grid_.gridToIndex(f.first, f.second); i >= 0 && passes_[i] < 65535 && !std::binary_search(hits.begin(), hits.end(), f)) ++passes_[i];
+    }
     key_ = x_; ++keyframes_;
 }
 
@@ -273,9 +278,34 @@ ScanSlam::Located ScanSlam::locate(const std::vector<Pt2>& scan) const
     return L;
 }
 
+// One stray hit in an unseen cell already counts as a wall in the grid, which drew ghost walls outside the course (acc1, 2026-12-16).
+// With clean_map a wall needs several scans that agree, and only what the robot can reach from where it is gets drawn.
+std::vector<int8_t> ScanSlam::picture() const
+{
+    if (!clean_map || hits_.empty()) return grid_.getOccupancyGrid();
+    const int w = grid_.getWidth(), h = grid_.getHeight(), need = std::clamp(keyframes_ / 8, 1, 5);
+    std::vector<int8_t> out(hits_.size(), -1); std::vector<int> todo;
+    auto wall = [&](int i) { return hits_[i] >= need && hits_[i] * 4 >= passes_[i]; };
+    const auto [x0, y0] = grid_.worldToGrid(x_.x, x_.y); const int start = grid_.gridToIndex(x0, y0);
+    if (start < 0) return out;
+    out[start] = 0; todo.push_back(start);
+    while (!todo.empty()) {                                     // flood the free space; a wall stops it
+        const int i = todo.back(), x = i % w, y = i / w; todo.pop_back();
+        for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const int k = grid_.gridToIndex(x + dx, y + dy);
+            if (k < 0 || out[k] >= 0) continue;
+            if (wall(k)) out[k] = 100; else if (passes_[k] > 0) { out[k] = 0; todo.push_back(k); }
+        }
+    }
+    const auto seen = out;                                      // walls are up to 2 cells thick, and closed at the corners
+    for (int y = 1; y < h - 1; ++y) for (int x = 1; x < w - 1; ++x) { const int i = y * w + x; if (seen[i] != 100) continue;
+        for (int b = -1; b <= 1; ++b) for (int a = -1; a <= 1; ++a) if (const int k = i + b * w + a; out[k] < 0 && wall(k)) out[k] = 100; }
+    return out;
+}
+
 bool ScanSlam::save(const std::string& dir) const
 {
-    const auto occ = grid_.getOccupancyGrid(); const int w = grid_.getWidth(), h = grid_.getHeight();
+    const auto occ = picture(); const int w = grid_.getWidth(), h = grid_.getHeight();
     std::ofstream f(dir + "/map.pgm", std::ios::binary); f << "P5\n" << w << " " << h << "\n255\n";
     for (int y = h - 1; y >= 0; --y) for (int x = 0; x < w; ++x) { const int v = occ[y * w + x]; f.put(static_cast<char>(v < 0 ? 205 : v >= 50 ? 0 : 254)); }
     std::ofstream y(dir + "/map.yaml");

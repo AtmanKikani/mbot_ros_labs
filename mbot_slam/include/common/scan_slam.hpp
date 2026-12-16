@@ -57,17 +57,19 @@ public:
     bool started() const { return started_; }
     int keyframes() const { return keyframes_; }
     const OccupancyGrid& grid() const { return grid_; }
+    std::vector<int8_t> picture() const;            // what is shown and saved: the grid, or with clean_map only its confirmed walls
 
     bool save(const std::string& dir) const;        // map.pgm, map.yaml, points.bin
     bool load(const std::string& dir);
 
     double max_range = 4.0, odom_sigma_scale = 3.0;
+    bool clean_map = false;                         // closed courses only (Event 1), see picture()
 
 private:
     bool align(const std::vector<Pt2>& p, Pose2& x, const double* sigma, const std::array<double, 2>& gates,
                int iterations, int min_count, Track& out) const;
     void insert(const std::vector<Pt2>& scan);
 
-    PointMap map_; OccupancyGrid grid_;
+    PointMap map_; OccupancyGrid grid_; std::vector<uint16_t> hits_, passes_;     // scans that hit / crossed each cell, for picture()
     Pose2 x_, odom_, key_; bool started_{false}, localizing_{false}; int keyframes_{0}, still_{0};
 };

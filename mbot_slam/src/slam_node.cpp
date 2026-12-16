@@ -21,7 +21,7 @@
 class SlamNode final : public rclcpp::Node
 {
 public:
-    SlamNode() : Node("mbot_slam_node"), slam_(declare_parameter<double>("map_size", 10.0), 0.02),
+    SlamNode() : Node("mbot_slam_node"), slam_(declare_parameter<double>("map_size", 10.0), declare_parameter<double>("map_resolution", 0.02)),
                  tf_buffer_(get_clock()), tf_listener_(tf_buffer_), tf_out_(*this)
     {
         const std::string mode = declare_parameter<std::string>("mode", "slam");
@@ -31,6 +31,7 @@ public:
         dir_ = declare_parameter<std::string>("run_dir", std::string(home ? home : ".") + "/mbot_ros_labs/Competition/event2_runs/latest");
         center_offset_ = declare_parameter<double>("scan_center_offset", -1.0);
         slam_.max_range = declare_parameter<double>("max_range", slam_.max_range);
+        slam_.clean_map = declare_parameter<bool>("clean_map", false);
 
         const auto latched = rclcpp::QoS(1).transient_local();
         map_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>("/map", latched);
@@ -142,7 +143,7 @@ private:
         const auto& g = slam_.grid(); nav_msgs::msg::OccupancyGrid m; m.header.frame_id = "map"; m.header.stamp = now();
         m.info.resolution = g.getResolution(); m.info.width = g.getWidth(); m.info.height = g.getHeight();
         m.info.origin.position.x = g.getOriginX(); m.info.origin.position.y = g.getOriginY(); m.info.origin.orientation.w = 1.0;
-        m.data = g.getOccupancyGrid(); map_pub_->publish(m);
+        m.data = slam_.picture(); map_pub_->publish(m);
     }
 
     static void addTo(nav_msgs::msg::Path& path, const Pose2& x, const rclcpp::Time& t)

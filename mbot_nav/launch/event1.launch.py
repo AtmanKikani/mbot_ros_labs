@@ -21,7 +21,7 @@ FAST = {'controller': 'raceline', 'race_margin': 0.95, 'race_accel': 2.5, 'race_
 def setup(context):
     mode, run_dir, line = (os.path.expanduser(LaunchConfiguration(k).perform(context)) for k in ('mode', 'run_dir', 'line'))
     if mode == 'accuracy':
-        nodes = [Node(package='mbot_slam', executable='slam_node', name='slam_node', output='screen', parameters=[{'mode': 'slam', 'run_dir': run_dir}])]
+        nodes = [Node(package='mbot_slam', executable='slam_node', name='slam_node', output='screen', parameters=[{'mode': 'slam', 'run_dir': run_dir, 'map_size': 6.0, 'map_resolution': 0.015, 'clean_map': True}])]
         control = {'use_localization': True, 'controller': 'pure_pursuit', 'mode': 'precise'}
     elif mode == 'speed':
         nodes, control = [], {'controller': 'pure_pursuit', 'mode': 'race'}
